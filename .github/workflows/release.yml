@@ -1,0 +1,106 @@
+# Publishes a signed APK as a GitHub release when main receives a version
+# that is higher than every release made so far. A push to main that does
+# not raise `version` in version.properties publishes nothing.
+#
+# Repository secrets (needed when a release is published):
+#   SIGNING_KEYSTORE_BASE64  the release keystore, base64 encoded
+#   SIGNING_PASSWORD         keystore password (also the key password)
+#   SIGNING_KEY_ALIAS        alias of the key inside the keystore
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Read version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version=//p' version.properties | tr -d '[:space:]')
+          if ! echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::version.properties needs a line like version=1.0.0 (found '$version')."
+            exit 1
+          fi
+          # A release only exists once a run got all the way to publishing it,
+          # so the highest released version is the last successful release.
+          tags=$(gh release list --limit 500 --json tagName --jq '.[].tagName')
+          latest=$(echo "$tags" | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sed 's/^v//' | sort -V | tail -1)
+          highest=$(printf '%s\n%s\n' "$latest" "$version" | sort -V | tail -1)
+          if [ -n "$latest" ] && { [ "$latest" = "$version" ] || [ "$highest" != "$version" ]; }; then
+            echo "::notice::Version $version is not higher than the latest release ($latest). No release made."
+            publish=false
+          else
+            publish=true
+          fi
+          {
+            echo "version=$version"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        if: steps.version.outputs.publish == 'true'
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+        if: steps.version.outputs.publish == 'true'
+
+      - name: Set up signing
+        if: steps.version.outputs.publish == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$PASSWORD" ] || [ -z "$ALIAS" ]; then
+            echo "::error::Signing secrets are missing. Add SIGNING_KEYSTORE_BASE64, SIGNING_PASSWORD and SIGNING_KEY_ALIAS."
+            exit 1
+          fi
+          mkdir -p signing
+          echo "$KEYSTORE_BASE64" | base64 -d > signing/release.jks
+          # A backslash starts an escape in a properties file, so double it.
+          {
+            echo "storeFile=signing/release.jks"
+            printf 'storePassword=%s\n' "${PASSWORD//\\/\\\\}"
+            printf 'keyAlias=%s\n' "${ALIAS//\\/\\\\}"
+            printf 'keyPassword=%s\n' "${PASSWORD//\\/\\\\}"
+          } > signing/signing.properties
+
+      - name: Build release APK
+        if: steps.version.outputs.publish == 'true'
+        run: ./gradlew :app:assembleRelease --console=plain
+
+      - name: Publish release
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          apk="gym-tracker-$VERSION.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          gh release create "v$VERSION" "$apk" \
+            --target "$GITHUB_SHA" \
+            --title "Gym Tracker $VERSION" \
+            --generate-notes
+
+      - name: Remove signing files
+        if: always()
+        run: rm -rf signing
