@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "gym-tracker"
-include(":core", ":git")
+include(":core", ":git", ":app")
