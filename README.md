@@ -4,6 +4,10 @@ A small Android app for tracking the weight you lift on each exercise. It
 keeps a plain list, works offline, and can back itself up to a git
 repository you own.
 
+<p align="center">
+  <img src="docs/screenshots/hero.png" alt="The exercise list, an exercise's page with its chart, and the stats page" width="820">
+</p>
+
 ## What it does
 
 - **A list of exercises** with the last weight and the best weight for each.
@@ -20,6 +24,19 @@ repository you own.
   and logs stay in the data, marked as deleted.
 - **Dark and light themes.**
 - **No units.** A weight is just a number.
+
+<table align="center">
+  <tr>
+    <td align="center"><img src="docs/screenshots/history.png" alt="An exercise's history" width="250"><br>History</td>
+    <td align="center"><img src="docs/screenshots/edit-log.png" alt="Changing a log" width="250"><br>Change a log</td>
+    <td align="center"><img src="docs/screenshots/edit-mode.png" alt="Edit mode" width="250"><br>Edit mode</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/list-light.png" alt="The list in the light theme" width="250"><br>Light theme</td>
+    <td align="center"><img src="docs/screenshots/stats-light.png" alt="The stats page in the light theme" width="250"><br>Stats, light</td>
+    <td></td>
+  </tr>
+</table>
 
 ## Backup
 
