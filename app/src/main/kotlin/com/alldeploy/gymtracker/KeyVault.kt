@@ -56,6 +56,8 @@ class KeyVault(context: Context) {
     /** Throws the identity away and makes a new one. The old public key stops working. */
     @Synchronized
     fun regenerate() {
+        // Also replace the wrapping key: a damaged one would make every new identity fail.
+        KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.deleteEntry(ALIAS)
         privateFile.delete()
         publicFile.delete()
         ensureExists()
