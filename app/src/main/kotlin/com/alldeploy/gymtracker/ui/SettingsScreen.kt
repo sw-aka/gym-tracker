@@ -84,6 +84,7 @@ fun SettingsScreen(
     vault: KeyVault,
     sync: SyncManager,
     onBack: () -> Unit,
+    onOpenLicences: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -256,6 +257,16 @@ fun SettingsScreen(
                         Text("Stop backup")
                     }
                 }
+            }
+
+            SectionTitle("About")
+            Text(
+                "Gym Tracker is free software under the GNU Affero General Public License, version 3.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(onClick = onOpenLicences, modifier = Modifier.testTag("licences")) {
+                Text("Licences")
             }
         }
     }

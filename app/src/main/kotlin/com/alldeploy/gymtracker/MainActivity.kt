@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import com.alldeploy.gymtracker.ui.ExerciseScreen
 import com.alldeploy.gymtracker.ui.GymTheme
+import com.alldeploy.gymtracker.ui.LicencesScreen
 import com.alldeploy.gymtracker.ui.ListScreen
 import com.alldeploy.gymtracker.ui.SettingsScreen
 import com.alldeploy.gymtracker.ui.StatsScreen
@@ -32,13 +33,14 @@ import com.alldeploy.gymtracker.ui.Tab
 
 /**
  * The screens of the app. The list and the stats are the two pages of the bottom bar. Back goes
- * Exercise -> Stats -> List, and Settings -> the page it was opened from.
+ * Exercise -> Stats -> List, Licences -> Settings, and Settings -> the page it was opened from.
  */
 sealed interface Screen {
     data object List : Screen
     data object Stats : Screen
     data class Exercise(val id: String) : Screen
     data class Settings(val from: Screen) : Screen
+    data class Licences(val from: Settings) : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -77,6 +79,7 @@ fun AppRoot() {
         Screen.Stats -> ({ screen = Screen.List })
         is Screen.Exercise -> ({ screen = Screen.Stats })
         is Screen.Settings -> ({ screen = current.from })
+        is Screen.Licences -> ({ screen = current.from })
     }
     BackHandler(enabled = back != null) { back?.invoke() }
     val selectTab: (Tab) -> Unit = { tab -> screen = if (tab == Tab.List) Screen.List else Screen.Stats }
@@ -114,7 +117,9 @@ fun AppRoot() {
                 vault = app.vault,
                 sync = app.sync,
                 onBack = { screen = current.from },
+                onOpenLicences = { screen = Screen.Licences(current) },
             )
+            is Screen.Licences -> LicencesScreen(onBack = { screen = current.from })
         }
     }
 }

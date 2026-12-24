@@ -178,5 +178,6 @@ This program is free software: you can redistribute it and/or modify it
 under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, version 3. See [LICENSE](LICENSE).
 
-The Barlow typeface is included under the SIL Open Font License; see
-[docs/BARLOW-OFL.txt](docs/BARLOW-OFL.txt).
+The app contains libraries and the Barlow typeface under their own licences:
+see [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). The app shows the same
+text under Settings > About > Licences.
