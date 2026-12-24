@@ -4,11 +4,63 @@ A small Android app for tracking the weight you lift on each exercise. It
 keeps a plain list, works offline, and can back itself up to a git
 repository you own.
 
+**[Download the latest version](https://github.com/sw-aka/gym-tracker/releases/latest)**
+(APK, for Android 13 or later)
+
 <p align="center">
   <img src="docs/screenshots/hero.png" alt="The exercise list, an exercise's page with its chart, and the stats page" width="820">
 </p>
 
+## Install
+
+You need a phone with **Android 13 or later**. The app is not on Google Play.
+
+1. On the phone, open the
+   [latest release](https://github.com/sw-aka/gym-tracker/releases/latest)
+   and download the file ending in `.apk` under Assets.
+2. Open the downloaded file. The first time, Android says your browser may
+   not install unknown apps: tap **Settings**, turn on **Allow from this
+   source** and go back.
+3. Tap **Install**, then open Gym Tracker and tap **Add** to enter your
+   first exercise.
+
+You can turn "Allow from this source" off again afterwards.
+
+> Version 1.3.2 can also be installed on older phones, but it cannot load or
+> save its data properly on Android 8 to 11. It has not been tested on 12.
+
+**Updating.** Download and open the newer APK the same way. It installs
+over the old one and keeps your data. To hear about new versions, install
+[Obtainium](https://github.com/ImranR98/Obtainium), choose **Add App** and
+enter `https://github.com/sw-aka/gym-tracker`. It tells you when there is a
+new release and installs it for you.
+
+**Uninstalling** deletes the data on the phone. Android's own cloud backup
+does not include it, so set up [Backup](#backup) first if you want to keep it.
+
+<details>
+<summary>Verify your download (optional)</summary>
+
+Every release is signed with the same key. With `apksigner` from the
+Android SDK build tools:
+
+```sh
+apksigner verify --print-certs gym-tracker-1.3.2.apk
+```
+
+The certificate's SHA-256 digest must be:
+
+```
+45f462369cea11dc93e51dc6540310c4fdeb00f9d5ce45810a2bcea7bab317a1
+```
+
+</details>
+
 ## What it does
+
+<p align="center">
+  <img src="docs/screenshots/log-weight.gif" alt="Tapping Leg press, typing 130 and saving it, then holding the row to open its chart and history" width="300">
+</p>
 
 - **A list of exercises** with the last weight and the best weight for each.
   Tap a row to log a new weight.
@@ -44,12 +96,18 @@ The app stores its data as a git repository on the phone and can push it to
 a remote over SSH. Every change is one commit, so the full history of your
 data is kept.
 
-1. Create an empty private repository on any git host.
-2. In the app, open Settings and enter its SSH URL, for example
+1. Add your first exercise in the app, so there is something to back up.
+2. Create an empty private repository on any git host.
+3. In the app, open Settings and enter its SSH URL, for example
    `git@github.com:you/gym-data.git`.
-3. Copy the public key the app shows and add it to the repository as a
+4. Copy the public key the app shows and add it to the repository as a
    deploy key with write access.
-4. Confirm the server's fingerprint when asked.
+5. Tap **Connect**, and check and confirm the server's fingerprint when
+   asked.
+
+To move to a new phone, do the same there with the repository you already
+have (skip steps 1 and 2). The app offers to restore the data. Each phone
+has its own key.
 
 The data is a folder `gym/` of small JSON files with one record per line
 (`exercises.json`, `entries.json`, `renames.json`, `deletions.json`,
@@ -57,6 +115,13 @@ The data is a folder `gym/` of small JSON files with one record per line
 
 The app is meant for one phone per repository; it does not merge changes
 made on two devices.
+
+## Privacy
+
+There are no accounts, ads or analytics. The app only connects to the git
+server you enter for backup, and to nothing at all if you do not set one up.
+The private SSH key stays on the phone, encrypted with a key from the
+Android Keystore.
 
 ## Build
 
@@ -68,8 +133,7 @@ file containing `sdk.dir=/path/to/sdk`.
 ./gradlew :app:assembleDebug
 ```
 
-The APK is written to `app/build/outputs/apk/debug/`. It runs on Android
-8.0 (API 26) and later.
+The APK is written to `app/build/outputs/apk/debug/`.
 
 ### Signing
 
