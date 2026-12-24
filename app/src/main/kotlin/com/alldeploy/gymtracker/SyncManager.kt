@@ -166,7 +166,7 @@ class SyncManager(
         val headBefore = store.headId()
         if (headBefore == null) {
             // Nothing has been logged yet, so there is nothing to push. The first change will be.
-            settings.pending = false
+            settings.pending = store.headId() != null
             settings.lastError = null
             publish()
             return@withContext PushOutcome.DONE
@@ -258,7 +258,7 @@ class SyncManager(
     /** True only for failures that mean "the network is not there right now". */
     private fun isNetworkProblem(e: Exception): Boolean = causes(e).any {
         it is java.net.UnknownHostException || it is java.net.ConnectException ||
-            it is java.net.NoRouteToHostException || it is java.net.SocketTimeoutException ||
+            it is java.net.NoRouteToHostException || it is java.io.InterruptedIOException ||
             it is java.nio.channels.UnresolvedAddressException ||
             it is java.util.concurrent.TimeoutException ||
             (it is java.net.SocketException && it.message.orEmpty().contains("unreachable", ignoreCase = true))
