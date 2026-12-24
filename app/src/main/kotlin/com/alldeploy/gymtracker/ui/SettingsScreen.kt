@@ -89,9 +89,11 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val status by sync.status.collectAsStateWithLifecycle()
     var keyVersion by remember { mutableStateOf(0) }
-    val publicKey by produceState<String?>(null, keyVersion) {
-        value = withContext(Dispatchers.IO) { runCatching { vault.publicLine() }.getOrNull() }
+    // Null while the key is being read or made, which takes a moment the first time.
+    val keyResult by produceState<Result<String>?>(null, keyVersion) {
+        value = withContext(Dispatchers.IO) { runCatching { vault.publicLine() } }
     }
+    val publicKey = keyResult?.getOrNull()
 
     var url by remember { mutableStateOf(settings.remoteUrl.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
@@ -183,7 +185,11 @@ fun SettingsScreen(
             ) {
                 SelectionContainer {
                     Text(
-                        text = publicKey ?: "This phone's key cannot be read. Make a new key.",
+                        text = when {
+                            publicKey != null -> publicKey
+                            keyResult == null -> "Preparing this phone's key..."
+                            else -> "This phone's key cannot be read. Make a new key."
+                        },
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(12.dp),
@@ -237,7 +243,7 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(
                         onClick = {
-                            runOp { sync.pushNow() }
+                            runOp { message = sync.syncNow() }
                         },
                         enabled = !busy,
                     ) {

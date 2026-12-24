@@ -39,8 +39,11 @@ sealed interface PushResult {
     /** The remote already had the local commit. */
     data object UpToDate : PushResult
 
-    /** The remote refused the update; nothing was changed there. [reason] is a short text for the user. */
-    data class Rejected(val reason: String) : PushResult
+    /**
+     * The remote refused the update; nothing was changed there. [remoteMovedOn] is true when it has
+     * commits the phone does not have; otherwise [reason] is what the server said.
+     */
+    data class Rejected(val reason: String, val remoteMovedOn: Boolean) : PushResult
 }
 
 /**
@@ -184,7 +187,11 @@ class GitStore(val dir: File) {
             it.status != RemoteRefUpdate.Status.OK && it.status != RemoteRefUpdate.Status.UP_TO_DATE
         }
         when {
-            refused != null -> PushResult.Rejected("${refused.status.name}: ${refused.message.orEmpty()}")
+            refused != null -> PushResult.Rejected(
+                reason = refused.message?.takeIf { it.isNotBlank() } ?: refused.status.name,
+                remoteMovedOn = refused.status == RemoteRefUpdate.Status.REJECTED_NONFASTFORWARD ||
+                    refused.status == RemoteRefUpdate.Status.REJECTED_REMOTE_CHANGED,
+            )
             updates.any { it.status == RemoteRefUpdate.Status.OK } -> PushResult.Ok
             else -> PushResult.UpToDate
         }

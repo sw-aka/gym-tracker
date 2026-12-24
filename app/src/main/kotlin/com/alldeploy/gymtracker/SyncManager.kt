@@ -99,7 +99,7 @@ class SyncManager(
     }
 
     /** Makes [urlInput] the backup remote and pushes. Returns an error message or null. */
-    suspend fun useRemote(urlInput: String): String? = withContext(Dispatchers.IO) {
+    suspend fun useRemote(urlInput: String): String? = withContext(NonCancellable + Dispatchers.IO) {
         val parsed = RemoteUrls.parse(urlInput) ?: return@withContext "That is not an SSH git URL."
         settings.remoteUrl = parsed.url
         settings.connected = true
@@ -108,12 +108,22 @@ class SyncManager(
         publish()
         when (pushNow()) {
             PushOutcome.DONE -> null
-            PushOutcome.RETRY -> {
-                schedulePush()
-                "Could not push yet. It will be retried when the network is available."
-            }
+            PushOutcome.RETRY -> retryLater()
             PushOutcome.FAILED -> settings.lastError
         }
+    }
+
+    /**
+     * Pushes because the user asked for it. Returns a message when the push has to wait for the
+     * network, null otherwise: [status] shows every other outcome.
+     */
+    suspend fun syncNow(): String? = withContext(NonCancellable + Dispatchers.IO) {
+        if (pushNow() == PushOutcome.RETRY) retryLater() else null
+    }
+
+    private fun retryLater(): String {
+        schedulePush()
+        return "Could not push yet. It will be retried when the network is available."
     }
 
     /**
@@ -154,8 +164,15 @@ class SyncManager(
         val parsed = settings.remoteUrl?.let { RemoteUrls.parse(it) } ?: return@withContext PushOutcome.DONE
         var presented: String? = null
         val headBefore = store.headId()
+        if (headBefore == null) {
+            // Nothing has been logged yet, so there is nothing to push. The first change will be.
+            settings.pending = false
+            settings.lastError = null
+            publish()
+            return@withContext PushOutcome.DONE
+        }
         val outcome = try {
-            when (withRemote(parsed, { presented = it }) { store.push(it) }) {
+            when (val result = withRemote(parsed, { presented = it }) { store.push(it) }) {
                 PushResult.Ok, PushResult.UpToDate -> {
                     // A commit made while this push was running has not been sent yet.
                     settings.pending = store.headId() != headBefore
@@ -164,8 +181,12 @@ class SyncManager(
                     PushOutcome.DONE
                 }
                 is PushResult.Rejected -> {
-                    settings.lastError = "The remote has changes this phone does not have. " +
-                        "Backup is paused; nothing on the phone is lost."
+                    val why = if (result.remoteMovedOn) {
+                        "The remote has changes this phone does not have."
+                    } else {
+                        "The server refused the backup: ${result.reason.trim().trimEnd('.')}."
+                    }
+                    settings.lastError = "$why Backup is paused; nothing on the phone is lost."
                     PushOutcome.FAILED
                 }
             }
@@ -239,6 +260,7 @@ class SyncManager(
         it is java.net.UnknownHostException || it is java.net.ConnectException ||
             it is java.net.NoRouteToHostException || it is java.net.SocketTimeoutException ||
             it is java.nio.channels.UnresolvedAddressException ||
+            it is java.util.concurrent.TimeoutException ||
             (it is java.net.SocketException && it.message.orEmpty().contains("unreachable", ignoreCase = true))
     }
 
