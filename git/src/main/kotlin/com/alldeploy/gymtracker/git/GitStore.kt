@@ -244,6 +244,13 @@ class GitStore(val dir: File) {
         }
     }
 
+    /** Whether the remote has a `main` branch. Neither reads nor changes the repository on this phone. */
+    fun hasHistory(remote: Remote): Boolean {
+        val list = Git.lsRemoteRepository().setRemote(remote.url).setHeads(true).setTimeout(TIMEOUT_SECONDS)
+        remote.transport?.let { list.setTransportConfigCallback(it) }
+        return list.call().any { it.name == MAIN_REF }
+    }
+
     /**
      * Pushes local `main` to the remote's `main`. Never forced: a remote that has moved on is
      * refused and left unchanged. Transport failures throw.
@@ -277,14 +284,16 @@ class GitStore(val dir: File) {
      * The clone is made in a temporary sibling folder first. Only when it has succeeded is the
      * current folder swapped out, so a failed download leaves the local repository untouched.
      * A local folder that holds commits or any data file is never deleted: it is moved to a sibling named
-     * `<dir name>-replaced-<epoch seconds>` and that folder is returned. Null means there was
+     * `<dir name>-replaced-<number>` (epoch seconds, or higher) and that folder is returned. Null means there was
      * nothing worth keeping.
      */
     fun adoptRemote(remote: Remote): File? = synchronized(networkLock) { synchronized(this) { adopt(remote) } }
 
     private fun adopt(remote: Remote): File? {
         val parent = dir.absoluteFile.parentFile
-        val stamp = Instant.now().epochSecond
+        // Above every earlier number, also when the clock was set back: none is reused, and init takes the highest.
+        val last = parent.list().orEmpty().mapNotNull { it.substringAfter("${dir.name}-replaced-", "").toLongOrNull() }.maxOrNull() ?: 0
+        val stamp = maxOf(Instant.now().epochSecond, last + 1)
         val incoming = File(parent, "${dir.name}-incoming-$stamp")
         incoming.deleteRecursively()
         try {
@@ -303,7 +312,7 @@ class GitStore(val dir: File) {
 
         var replaced: File? = null
         if (dir.exists()) {
-            val worthKeeping = hasCommits() || dir.listFiles().orEmpty().any { it.name != ".git" }
+            val worthKeeping = mayHaveCommits() || dir.listFiles().orEmpty().any { it.name != ".git" }
             if (worthKeeping) {
                 val aside = File(parent, "${dir.name}-replaced-$stamp")
                 if (!dir.renameTo(aside)) {
@@ -337,13 +346,20 @@ class GitStore(val dir: File) {
         } catch (e: GymLogFormatException) {
             throw RestoreRefusedException("The backup cannot be read (${e.message}). Nothing was replaced.")
         }
-        val hasList = hasCommits() || GymLogFiles.NEEDED.any { File(dir, it).exists() }
+        val hasList = mayHaveCommits() || GymLogFiles.NEEDED.any { File(dir, it).exists() }
         if (hasList && GymLogFiles.NEEDED.all { backup.lastContent(it) == null }) {
             val note = if (File(folder, "workout.md").exists()) " The note from Gym Tracker 1.0 is still in the repository, in the file workout.md." else ""
             throw RestoreRefusedException(
                 "This repository has no exercise list that this version can read, so nothing was replaced.$note To back up this phone, connect an empty repository.",
             )
         }
+    }
+
+    /** True as well when the repository is too damaged to tell, so a restore can still replace it. */
+    private fun mayHaveCommits(): Boolean = try {
+        hasCommits()
+    } catch (_: Exception) {
+        true
     }
 
     /** Whether the repository folder is there. Without it [headId] is null as well. */

@@ -69,7 +69,7 @@ private sealed interface Prompt {
     // Each prompt remembers the URL it was raised for, so the answer always applies to that host.
     data class ConfirmKey(val target: String, val fingerprint: String) : Prompt
     data class KeyChanged(val target: String, val pinned: String, val presented: String) : Prompt
-    data class Restore(val target: String, val unrelated: Boolean) : Prompt
+    data class Restore(val target: String, val unrelated: Boolean, val locked: Boolean = false) : Prompt
     data object NewKey : Prompt
 }
 
@@ -128,6 +128,7 @@ fun SettingsScreen(
                 RemoteState.REMOTE_AHEAD, RemoteState.DIVERGED ->
                     message = "The remote has changes this phone does not have. This version cannot merge them."
             }
+            ConnectResult.RestoreLocked -> prompt = Prompt.Restore(target, unrelated = true, locked = true)
             is ConnectResult.Failed -> message = result.message
         }
     }
@@ -331,7 +332,11 @@ fun SettingsScreen(
             title = { Text("Restore from backup?") },
             text = {
                 Text(
-                    if (current.unrelated) {
+                    if (current.locked) {
+                        "The list on this phone is damaged and cannot be opened. Restoring puts the backup in its place. " +
+                            "Weights saved only on this phone will not be in the restored list. The damaged data is " +
+                            "set aside on this phone, not deleted, but the app cannot show it."
+                    } else if (current.unrelated) {
                         "The remote has a different history. Restoring replaces the exercises and history on this phone. " +
                             "The current ones are kept aside in app storage, not deleted."
                     } else {

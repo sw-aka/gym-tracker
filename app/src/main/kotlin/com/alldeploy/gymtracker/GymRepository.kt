@@ -93,6 +93,9 @@ class GymRepository(
         }
     }
 
+    /** True when the list was opened and cannot be read, so nothing is shown and nothing can be changed. */
+    suspend fun isLocked(): Boolean = withContext(thread) { unreadable && _log.value == null }
+
     /** Commits anything written but not committed yet. Safe to call at any time. */
     suspend fun flush() = withContext(thread) { commitPending() }
 
@@ -328,7 +331,9 @@ class GymRepository(
     private fun unreadable(e: Exception): String {
         unreadable = true
         val message = "The exercise list cannot be read (" + (e.message ?: e.javaClass.simpleName) +
-            "), so nothing can be changed. Nothing has been overwritten."
+            "), so nothing can be changed. Nothing has been overwritten." +
+            // Only then does Connect offer a restore.
+            if (_log.value == null) " If you have a backup, open Settings and tap Connect." else ""
         _problem.value = message
         return message
     }

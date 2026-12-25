@@ -47,6 +47,9 @@ sealed interface ConnectResult {
 
     /** The remote was reached and compared with the local history. */
     data class Compared(val state: RemoteState) : ConnectResult
+
+    /** The list on this phone cannot be read and the remote has a history that could replace it. */
+    data object RestoreLocked : ConnectResult
     data class Failed(val message: String) : ConnectResult
 }
 
@@ -76,12 +79,19 @@ class SyncManager(
         schedulePush()
     }
 
-    /** Fetches from [urlInput] and compares histories. Saves nothing. */
+    /**
+     * Fetches from [urlInput] and compares histories. Saves nothing. While the list is locked it only
+     * asks the remote whether it has a history: git may not be able to fetch into a damaged one.
+     */
     suspend fun connect(urlInput: String): ConnectResult = withContext(Dispatchers.IO) {
         val parsed = RemoteUrls.parse(urlInput) ?: return@withContext ConnectResult.InvalidUrl
         var presented: String? = null
         try {
             gym.flush()
+            if (gym.isLocked()) {
+                val hasHistory = withRemote(parsed, { presented = it }) { store.hasHistory(it) }
+                return@withContext if (hasHistory) ConnectResult.RestoreLocked else ConnectResult.Failed(NO_BACKUP)
+            }
             ConnectResult.Compared(withRemote(parsed, { presented = it }) { store.compareWithRemote(it) })
         } catch (e: Exception) {
             val pinned = settings.pinnedFingerprint(parsed.host, parsed.port)
@@ -288,6 +298,8 @@ class SyncManager(
         /** Background attempts (with growing waits) before an unreachable server is reported. */
         const val MAX_QUIET_RETRIES = 6
         const val UNREACHABLE = "The server could not be reached after several tries."
+        const val NO_BACKUP = "The list on this phone cannot be read, and this repository has no backup to restore. " +
+            "Nothing was changed. Connect the repository that has your backup."
         const val REFUSED = "The server refused this phone's key. Add the public key shown in Settings " +
             "to the remote as a deploy key with write access."
     }
