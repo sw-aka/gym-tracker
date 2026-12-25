@@ -22,6 +22,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import org.apache.sshd.common.SshException
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -261,6 +262,9 @@ class SyncManager(
             it is java.net.NoRouteToHostException || it is java.io.InterruptedIOException ||
             it is java.nio.channels.UnresolvedAddressException ||
             it is java.util.concurrent.TimeoutException ||
+            // MINA sshd reports a silent server with either this or a TimeoutException, and a server that
+            // hangs up before login with this. A refused key or host key has its own message.
+            (it is SshException && it.message == "Session is being closed") ||
             (it is java.net.SocketException && it.message.orEmpty().contains("unreachable", ignoreCase = true))
     }
 
