@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.time.OffsetDateTime
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.Executors
@@ -62,10 +63,20 @@ class GymRepository(
     /** A sentence to show while saving or reading is failing; null when all is well. */
     val problem: StateFlow<String?> = _problem
 
-    /** Opens the repository, commits changes a killed process left behind and reads the list. */
+    /** Why a lost file could not be put back. Nothing is read or changed then. */
+    private var notPutBack: Exception? = null
+
+    /** True while the files cannot be read, so the message about it is not taken away by a commit. */
+    private var unreadable = false
+
+    /** Shown until the next change, after a damaged file was found. */
+    private var notice: String? = null
+
+    /** Opens the repository, puts back what a power cut emptied, commits changes a killed process left behind and reads the list. */
     fun load() {
         scope.launch {
             store.init()
+            putBackLostFiles()
             commitPending()
             readLog()
         }
@@ -187,7 +198,11 @@ class GymRepository(
         try {
             commitPending()
             swap()
+            notice = null
         } finally {
+            putBackLostFiles()
+            unreadable = false
+            commitPending()
             readLog()
         }
     }
@@ -239,6 +254,7 @@ class GymRepository(
                 return@withContext _problem.value
             }
             _log.value = updated
+            notice = null
             try {
                 commit(message)
                 null
@@ -247,6 +263,36 @@ class GymRepository(
                 _problem.value
             }
         }
+
+    /**
+     * Gives a data file that is blank its last committed contents. The app never empties one, so a
+     * power cut did (or an edit of the backup). The exercises and weights are also put back when the
+     * file is missing. The other files can be missing for good: old releases did not write them.
+     */
+    private fun putBackLostFiles() {
+        notPutBack = null
+        var putBack = false
+        var lost = false
+        try {
+            for (path in GymLogFiles.ALL) {
+                val now = store.readFile(path)
+                if (now != null && !GymLogFiles.isBlank(now)) continue
+                val needed = path in GymLogFiles.NEEDED
+                if (now == null && !needed) continue
+                val text = store.lastContent(path)
+                if (text != null) {
+                    store.writeFile(path, text)
+                    putBack = true
+                } else if (now != null && needed) {
+                    lost = true
+                }
+            }
+        } catch (e: Exception) {
+            notPutBack = e
+        }
+        if (putBack) notice = "A damaged file was replaced by its last saved version. Check your latest weights."
+        if (lost) notice = "A damaged file could not be recovered on this phone, so exercises or weights are missing. If you have a backup, restore it."
+    }
 
     private fun commitPending() {
         try {
@@ -257,13 +303,18 @@ class GymRepository(
     }
 
     private fun commit(message: String) {
-        val paths = (GymLogFiles.ALL + GymLogFiles.LEGACY).filter { store.readFile(it) != null }
-        val id = store.commit(paths, message)
-        _problem.value = null
-        if (id != null) onCommitted()
+        // A blank file is damaged. Committing it would send it to the backup.
+        val paths = (GymLogFiles.ALL + GymLogFiles.LEGACY).filter { path -> store.readFile(path)?.let { !GymLogFiles.isBlank(it) } == true }
+        if (store.commit(paths, message) != null) onCommitted()
+        // Git leaves such a file out without a word, and the app would call it backed up.
+        store.leftOut(paths)?.let { throw IOException("a .gitignore file in the repository leaves out $it") }
+        if (!unreadable) _problem.value = notice
     }
 
-    private fun readFiles(): GymLog = GymLogFiles.read(GymLogFiles.ALL.associateWith { store.readFile(it) })
+    private fun readFiles(): GymLog {
+        notPutBack?.let { throw it }
+        return GymLogFiles.read(GymLogFiles.ALL.associateWith { store.readFile(it) }).also { unreadable = false }
+    }
 
     private fun readLog() {
         try {
@@ -274,6 +325,7 @@ class GymRepository(
     }
 
     private fun unreadable(e: Exception): String {
+        unreadable = true
         val message = "The exercise list cannot be read (" + (e.message ?: e.javaClass.simpleName) +
             "), so nothing can be changed. Nothing has been overwritten."
         _problem.value = message
@@ -281,8 +333,11 @@ class GymRepository(
     }
 
     private fun report(e: Throwable) {
+        // That the list is locked matters more, and stays true.
+        if (unreadable) return
         val why = if (e is GymLogFormatException) e.message else e.message ?: e.javaClass.simpleName
-        _problem.value = "Could not save: $why. It will be tried again with the next change."
+        // The same power cut can lose weights and damage git, so say both.
+        _problem.value = listOfNotNull(notice, "Could not save: $why. It will be tried again with the next change.").joinToString(" ")
     }
 
     private fun now(): OffsetDateTime = OffsetDateTime.now().truncatedTo(ChronoUnit.SECONDS)

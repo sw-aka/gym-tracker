@@ -85,6 +85,9 @@ object GymLogFiles {
     const val ORDER = "gym/order.json"
     val ALL: List<String> = listOf(EXERCISES, RENAMES, ENTRIES, DELETIONS, ORDER)
 
+    /** The files that hold the exercises and the weights. Without them the rest means nothing. */
+    val NEEDED: List<String> = listOf(EXERCISES, ENTRIES)
+
     /**
      * Files written by earlier releases that are no longer read or written. They stay in the
      * repository as they are; a change one of those releases left uncommitted is still committed.
@@ -99,6 +102,12 @@ object GymLogFiles {
         encodeDefaults = true
         explicitNulls = false
     }
+
+    /**
+     * True for a text without anything in it. The app never writes one, not even for an empty list, but a
+     * power cut can leave such a file, also one filled with zero bytes.
+     */
+    fun isBlank(text: String): Boolean = text.all { it == '\u0000' || it.isWhitespace() }
 
     /**
      * Reads the log from file contents keyed by path. Missing or blank files are empty.
@@ -132,7 +141,7 @@ object GymLogFiles {
     }
 
     private fun <T> decode(text: String?, serializer: KSerializer<T>, name: String): List<T> {
-        if (text.isNullOrBlank()) return emptyList()
+        if (text == null || isBlank(text)) return emptyList()
         return try {
             val root = reader.parseToJsonElement(text).jsonObject
             val version = root["version"]?.jsonPrimitive?.int ?: throw GymLogFormatException("$name has no version")

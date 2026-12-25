@@ -16,6 +16,7 @@ import com.alldeploy.gymtracker.git.PushResult
 import com.alldeploy.gymtracker.git.Remote
 import com.alldeploy.gymtracker.git.RemoteState
 import com.alldeploy.gymtracker.git.RemoteUrls
+import com.alldeploy.gymtracker.git.RestoreRefusedException
 import com.alldeploy.gymtracker.git.SshTransportConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -270,7 +271,7 @@ class SyncManager(
 
     /** Turns a transport exception into a sentence. Never includes key material. */
     private fun explain(e: Exception): String {
-        causes(e).firstOrNull { it is KeyLostException }?.let { return it.message.orEmpty() }
+        causes(e).firstOrNull { it is KeyLostException || it is RestoreRefusedException }?.let { return it.message.orEmpty() }
         val text = causes(e).mapNotNull { it.message }.joinToString(" ")
         return when {
             "Cannot log in" in text || "Auth fail" in text || "authentication" in text.lowercase() -> REFUSED

@@ -1,13 +1,19 @@
 package com.alldeploy.gymtracker.git
 
+import com.alldeploy.gymtracker.core.GymLogFiles
+import com.alldeploy.gymtracker.core.GymLogFormatException
 import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.api.TransportConfigCallback
 import org.eclipse.jgit.lib.PersonIdent
+import org.eclipse.jgit.lib.Repository
 import org.eclipse.jgit.revwalk.RevWalk
 import org.eclipse.jgit.revwalk.filter.RevFilter
 import org.eclipse.jgit.transport.RefSpec
 import org.eclipse.jgit.transport.RemoteRefUpdate
+import org.eclipse.jgit.treewalk.TreeWalk
 import java.io.File
+import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -30,6 +36,9 @@ data class Remote(val url: String, val transport: TransportConfigCallback? = nul
 
 /** How the local history relates to the remote's `main` branch. */
 enum class RemoteState { EMPTY, IN_SYNC, LOCAL_AHEAD, RESTORE_AVAILABLE, UNRELATED, REMOTE_AHEAD, DIVERGED }
+
+/** A restore was refused before anything was replaced. The message is a sentence for the user. */
+class RestoreRefusedException(message: String) : Exception(message)
 
 /** Outcome of [GitStore.push]. */
 sealed interface PushResult {
@@ -76,12 +85,31 @@ class GitStore(val dir: File) {
         // A process killed in the middle of a commit leaves this lock behind and every later
         // commit would fail. Only this app uses the repository and init runs before anything
         // else, so a lock found here is always stale.
-        for (lock in listOf("index.lock", "HEAD.lock", "refs/heads/$BRANCH.lock")) {
+        for (lock in listOf("index.lock", "config.lock", "HEAD.lock", "refs/heads/$BRANCH.lock")) {
             File(dir, ".git/$lock").delete()
         }
-        if (isRepo()) return
-        dir.mkdirs()
-        Git.init().setDirectory(dir).setInitialBranch(BRANCH).call().close()
+        if (!isRepo()) {
+            dir.mkdirs()
+            Git.init().setDirectory(dir).setInitialBranch(BRANCH).call().close()
+        }
+        syncCommits()
+    }
+
+    /** Makes git put each commit on the disk before it goes on, so a phone that loses power keeps it. */
+    private fun syncCommits() {
+        try {
+            Git.open(dir).use { git ->
+                val config = git.repository.config
+                val missing = listOf("fsyncObjectFiles", "fsyncRefFiles").filter { !config.getBoolean("core", it, false) }
+                if (missing.isEmpty()) return
+                missing.forEach { config.setBoolean("core", null, it, true) }
+                config.save()
+                // JGit does not wait for the disk here, and without this file nothing works.
+                RandomAccessFile(File(dir, ".git/config"), "rw").use { it.fd.sync() }
+            }
+        } catch (_: Exception) {
+            // Commits still work without it. The next start tries again.
+        }
     }
 
     /** True when the repository has at least one commit. */
@@ -111,8 +139,44 @@ class GitStore(val dir: File) {
         val target = File(dir, path)
         target.parentFile?.mkdirs()
         val temp = File(target.parentFile, target.name + ".tmp")
-        temp.writeText(text, StandardCharsets.UTF_8)
+        // A link left there would be followed, and what it points to overwritten.
+        Files.deleteIfExists(temp.toPath())
+        FileOutputStream(temp).use {
+            it.write(text.toByteArray(StandardCharsets.UTF_8))
+            // On the disk before the rename, or a power cut can leave the file empty.
+            it.fd.sync()
+        }
         Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+    }
+
+    /**
+     * The newest committed text of [path] that is not blank, or null when no commit has one.
+     * Throws IOException when a commit on the way cannot be read.
+     */
+    @Synchronized
+    fun lastContent(path: String): String? {
+        if (!isRepo()) return null
+        return Git.open(dir).use { git ->
+            val repository = git.repository
+            val head = repository.resolve("HEAD") ?: return@use lastStaged(repository, path)
+            RevWalk(repository).use { walk ->
+                // From parent to parent: the times are no help when the phone's clock was set back.
+                generateSequence(walk.parseCommit(head)) { commit -> commit.parents.firstOrNull()?.let { walk.parseCommit(it) } }
+                    .mapNotNull { TreeWalk.forPath(repository, path, it.tree)?.use { file -> file.getObjectId(0) } }
+                    .distinct()
+                    .map { String(repository.open(it).bytes, StandardCharsets.UTF_8) }
+                    .firstOrNull { !GymLogFiles.isBlank(it) }
+            }
+        }
+    }
+
+    /** The text of [path] in git's index, which still names the last commit's files when the branch file is lost. */
+    private fun lastStaged(repository: Repository, path: String): String? = try {
+        repository.readDirCache().getEntry(path)
+            ?.let { String(repository.open(it.objectId).bytes, StandardCharsets.UTF_8) }
+            ?.takeIf { !GymLogFiles.isBlank(it) }
+    } catch (_: Exception) {
+        null
     }
 
     /**
@@ -133,6 +197,16 @@ class GitStore(val dir: File) {
             }
             val identity = identity(time)
             git.commit().setMessage(message).setAuthor(identity).setCommitter(identity).call().name
+        }
+    }
+
+    /** The first of [paths] that [commit] could not take, because a .gitignore file leaves it out, or null. */
+    @Synchronized
+    fun leftOut(paths: List<String>): String? {
+        if (paths.isEmpty()) return null
+        return Git.open(dir).use { git ->
+            val index = git.repository.readDirCache()
+            paths.firstOrNull { index.getEntry(it) == null }
         }
     }
 
@@ -221,6 +295,7 @@ class GitStore(val dir: File) {
                 .setTimeout(TIMEOUT_SECONDS)
             remote.transport?.let { clone.setTransportConfigCallback(it) }
             clone.call().close()
+            checkHasData(incoming)
         } catch (e: Exception) {
             incoming.deleteRecursively()
             throw e
@@ -246,7 +321,29 @@ class GitStore(val dir: File) {
             incoming.deleteRecursively()
             error("Could not move the restored repository into place")
         }
+        syncCommits()
         return replaced
+    }
+
+    /**
+     * Throws [RestoreRefusedException] when the cloned repository in [folder] would leave this phone
+     * without its list. A phone without any commit or file has none to lose and may take a repository without data.
+     */
+    private fun checkHasData(folder: File) {
+        val backup = GitStore(folder)
+        try {
+            val texts = GymLogFiles.ALL.associateWith { path -> backup.readFile(path)?.takeIf { !GymLogFiles.isBlank(it) } }
+            GymLogFiles.read(texts)
+        } catch (e: GymLogFormatException) {
+            throw RestoreRefusedException("The backup cannot be read (${e.message}). Nothing was replaced.")
+        }
+        val hasList = hasCommits() || GymLogFiles.NEEDED.any { File(dir, it).exists() }
+        if (hasList && GymLogFiles.NEEDED.all { backup.lastContent(it) == null }) {
+            val note = if (File(folder, "workout.md").exists()) " The note from Gym Tracker 1.0 is still in the repository, in the file workout.md." else ""
+            throw RestoreRefusedException(
+                "This repository has no exercise list that this version can read, so nothing was replaced.$note To back up this phone, connect an empty repository.",
+            )
+        }
     }
 
     /** Whether the repository folder is there. Without it [headId] is null as well. */
