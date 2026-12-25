@@ -268,16 +268,17 @@ class GymRepository(
      * Gives a data file that is blank its last committed contents. The app never empties one, so a
      * power cut did (or an edit of the backup). The exercises and weights are also put back when the
      * file is missing. The other files can be missing for good: old releases did not write them.
+     * They also stay blank when the history cannot be read, so they never lock the list.
      */
     private fun putBackLostFiles() {
         notPutBack = null
         var putBack = false
         var lost = false
-        try {
-            for (path in GymLogFiles.ALL) {
+        for (path in GymLogFiles.ALL) {
+            val needed = path in GymLogFiles.NEEDED
+            try {
                 val now = store.readFile(path)
                 if (now != null && !GymLogFiles.isBlank(now)) continue
-                val needed = path in GymLogFiles.NEEDED
                 if (now == null && !needed) continue
                 val text = store.lastContent(path)
                 if (text != null) {
@@ -286,9 +287,9 @@ class GymRepository(
                 } else if (now != null && needed) {
                     lost = true
                 }
+            } catch (e: Exception) {
+                if (needed) notPutBack = e
             }
-        } catch (e: Exception) {
-            notPutBack = e
         }
         if (putBack) notice = "A damaged file was replaced by its last saved version. Check your latest weights."
         if (lost) notice = "A damaged file could not be recovered on this phone, so exercises or weights are missing. If you have a backup, restore it."
