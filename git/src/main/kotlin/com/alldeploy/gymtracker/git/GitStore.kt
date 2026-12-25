@@ -249,7 +249,8 @@ class GitStore(val dir: File) {
         return replaced
     }
 
-    private fun isRepo(): Boolean = File(dir, ".git").isDirectory
+    /** Whether the repository folder is there. Without it [headId] is null as well. */
+    fun isRepo(): Boolean = File(dir, ".git").isDirectory
 
     companion object {
         private fun identity(time: OffsetDateTime) =

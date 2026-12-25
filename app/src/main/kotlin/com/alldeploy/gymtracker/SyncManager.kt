@@ -164,7 +164,7 @@ class SyncManager(
         val parsed = settings.remoteUrl?.let { RemoteUrls.parse(it) } ?: return@withContext PushOutcome.DONE
         var presented: String? = null
         val headBefore = store.headId()
-        if (headBefore == null) {
+        if (headBefore == null && store.isRepo()) {
             // Nothing has been logged yet, so there is nothing to push. The first change will be.
             settings.pending = store.headId() != null
             settings.lastError = null
