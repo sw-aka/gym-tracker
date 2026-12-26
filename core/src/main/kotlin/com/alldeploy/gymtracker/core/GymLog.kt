@@ -40,6 +40,8 @@ data class DeletionRec(val exerciseId: String, val at: String, val sessionId: St
  *
  * @property loggedAt when the weight was lifted. For a log added afterwards this is the time
  *   that was picked, and [addedAt] is when it was typed in.
+ * @property addedAt also set, equal to [loggedAt], on a log made while the file held a log from the
+ *   future, as after the phone's clock was wrong and was set back (see [afterClockSetBack]).
  * @property editedAt set when the weight or time was changed afterwards.
  * @property deletedAt set when the log was deleted. It stays in the file but counts nowhere.
  * @property sessionId only on records written by earlier releases (see [ExerciseRec]).
@@ -54,7 +56,10 @@ data class EntryRec(
     val addedAt: String? = null,
     val editedAt: String? = null,
     val deletedAt: String? = null,
-)
+) {
+    /** True for a log typed at the time it has while an earlier one was in the future: it is the newer one. */
+    val afterClockSetBack: Boolean get() = addedAt != null && addedAt == loggedAt
+}
 
 /**
  * Everything in the gym/ folder. Lists are in file order, which is the order things happened,
@@ -68,8 +73,15 @@ data class GymLog(
     val order: List<String> = emptyList(),
 )
 
-/** Thrown when a gym/ file cannot be read. Nothing is written over such a file. */
-class GymLogFormatException(message: String, cause: Throwable? = null) : Exception(message, cause)
+/**
+ * Thrown when a gym/ file cannot be read. Nothing is written over such a file, except to put back
+ * its last committed version, and never when it is [newer]: written by a later version of the app.
+ */
+class GymLogFormatException(
+    message: String,
+    cause: Throwable? = null,
+    val newer: Boolean = false,
+) : Exception(message, cause)
 
 /**
  * Reads and writes the gym/ files. Each file is
@@ -84,9 +96,6 @@ object GymLogFiles {
     const val DELETIONS = "gym/deletions.json"
     const val ORDER = "gym/order.json"
     val ALL: List<String> = listOf(EXERCISES, RENAMES, ENTRIES, DELETIONS, ORDER)
-
-    /** The files that hold the exercises and the weights. Without them the rest means nothing. */
-    val NEEDED: List<String> = listOf(EXERCISES, ENTRIES)
 
     /**
      * Files written by earlier releases that are no longer read or written. They stay in the
@@ -104,22 +113,28 @@ object GymLogFiles {
     }
 
     /**
-     * True for a text without anything in it. The app never writes one, not even for an empty list, but a
-     * power cut can leave such a file, also one filled with zero bytes.
-     */
-    fun isBlank(text: String): Boolean = text.all { it == '\u0000' || it.isWhitespace() }
-
-    /**
-     * Reads the log from file contents keyed by path. Missing or blank files are empty.
+     * Reads the log from file contents keyed by path. A missing (null) file is empty; a
+     * blank one is damaged, because the app always writes at least the version.
      * @throws GymLogFormatException when a file is not a valid gym file, or is from a newer version.
      */
     fun read(files: Map<String, String?>): GymLog = GymLog(
         exercises = decode(files[EXERCISES], ExerciseRec.serializer(), EXERCISES),
         renames = decode(files[RENAMES], RenameRec.serializer(), RENAMES),
-        entries = decode(files[ENTRIES], EntryRec.serializer(), ENTRIES),
+        entries = uniqueIds(decode(files[ENTRIES], EntryRec.serializer(), ENTRIES)),
         deletions = decode(files[DELETIONS], DeletionRec.serializer(), DELETIONS),
         order = decode(files[ORDER], String.serializer(), ORDER),
     )
+
+    /** True when [text] holds nothing: only spaces, or the zero bytes a phone that lost power can leave. */
+    fun isBlank(text: String): Boolean = text.all { it.isWhitespace() || it == '\u0000' }
+
+    /** What is wrong with [text], the contents of the file at [path], or null when it can be read. */
+    fun problem(path: String, text: String): GymLogFormatException? = try {
+        read(mapOf(path to text))
+        null
+    } catch (e: GymLogFormatException) {
+        e
+    }
 
     /**
      * File contents keyed by path, records in list order. The map's order is the order to write
@@ -134,6 +149,20 @@ object GymLogFiles {
         ORDER to encode(log.order, String.serializer()),
     )
 
+    /**
+     * Gives a log that repeats the id of one before it, as a file edited by hand can, an id of its
+     * own. The same file always gets the same ids.
+     */
+    private fun uniqueIds(entries: List<EntryRec>): List<EntryRec> {
+        val taken = entries.mapTo(HashSet()) { it.id }
+        if (taken.size == entries.size) return entries
+        val seen = HashSet<String>()
+        return entries.map { entry ->
+            if (seen.add(entry.id)) return@map entry
+            entry.copy(id = generateSequence(2) { it + 1 }.map { "${entry.id}-$it" }.first { taken.add(it) })
+        }
+    }
+
     private fun <T> encode(items: List<T>, serializer: KSerializer<T>): String {
         val head = "{\"version\":$VERSION,\"items\":["
         if (items.isEmpty()) return "$head\n]}\n"
@@ -141,19 +170,32 @@ object GymLogFiles {
     }
 
     private fun <T> decode(text: String?, serializer: KSerializer<T>, name: String): List<T> {
-        if (text == null || isBlank(text)) return emptyList()
+        if (text == null) return emptyList()
+        if (isBlank(text)) throw GymLogFormatException("$name is empty")
         return try {
-            val root = reader.parseToJsonElement(text).jsonObject
+            // Some editors put a byte order mark in front.
+            val root = reader.parseToJsonElement(text.removePrefix("\uFEFF")).jsonObject
             val version = root["version"]?.jsonPrimitive?.int ?: throw GymLogFormatException("$name has no version")
-            if (version > VERSION) throw GymLogFormatException("$name is from a newer version of the app")
+            if (version > VERSION) throw newer(name)
             val items = root["items"] as? JsonArray ?: throw GymLogFormatException("$name has no items")
             items.map { reader.decodeFromJsonElement(serializer, it) }
         } catch (e: SerializationException) {
-            throw GymLogFormatException("$name is not valid", e)
+            throw invalid(name, text, e)
         } catch (e: IllegalArgumentException) {
-            throw GymLogFormatException("$name is not valid", e)
+            throw invalid(name, text, e)
         }
     }
+
+    // A newer version may write files this one cannot even parse, and those can be damaged too. The
+    // version is at the front, so it still tells them apart.
+    private val versionAtFront = Regex("^\\uFEFF?\\s*\\{\\s*\"version\"\\s*:\\s*\"?([0-9]+(?:\\.[0-9]+)?)")
+
+    private fun invalid(name: String, text: String, cause: Exception): GymLogFormatException {
+        val version = versionAtFront.find(text)?.groupValues?.get(1)?.toDouble()
+        return if (version != null && version > VERSION) newer(name) else GymLogFormatException("$name is not valid", cause)
+    }
+
+    private fun newer(name: String) = GymLogFormatException("$name is from a newer version of the app", newer = true)
 }
 
 private const val ID_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789"

@@ -5,6 +5,16 @@ import com.alldeploy.gymtracker.core.Period
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
+/**
+ * A restore that has begun.
+ *
+ * @property url the address it restores from.
+ * @property headBefore the last commit before it, null when there was none.
+ * @property mark the id the new repository carries, see [com.alldeploy.gymtracker.git.GitStore.wasReplaced].
+ *   Null in a note of release 1.4.0 or older.
+ */
+data class RestoreNote(val url: String, val headBefore: String?, val mark: String?)
+
 /** Small persistent settings. Nothing secret is stored here. */
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -70,10 +80,48 @@ class Settings(context: Context) {
         get() = prefs.getString("lastError", null)
         set(value) = prefs.edit().putString("lastError", value).apply()
 
+    /** The version code of the app that last started, 0 before this was written down. */
+    var startedVersion: Int
+        get() = prefs.getInt("startedVersion", 0)
+        set(value) = prefs.edit().putInt("startedVersion", value).apply()
+
+    private val _historySeen = MutableStateFlow(prefs.getBoolean("historySeen", false))
+
+    /** Whether the history of an exercise was ever opened from the list. */
+    val historySeen: StateFlow<Boolean> = _historySeen
+
+    fun setHistorySeen() {
+        if (_historySeen.value) return
+        prefs.edit().putBoolean("historySeen", true).apply()
+        _historySeen.value = true
+    }
+
     /** True while there are local commits that have not reached the remote. */
     var pending: Boolean
         get() = prefs.getBoolean("pending", false)
         set(value) = prefs.edit().putBoolean("pending", value).apply()
+
+    /**
+     * The newest commit known to be on the remote. Null when that is not known: nothing was sent
+     * yet, or an earlier release sent it without writing this down.
+     */
+    var lastPushedId: String?
+        get() = prefs.getString("lastPushedId", null)
+        set(value) = prefs.edit().putString("lastPushedId", value).apply()
+
+    /**
+     * Set while a restore replaces the repository. It is on the disk before the setter returns, so it
+     * is still there when the app is killed before the new address is stored. Throws when that fails.
+     */
+    var restoreNote: RestoreNote?
+        get() = prefs.getString("restoreNote", null)?.split('\n')?.let { parts ->
+            RestoreNote(parts[0], parts.getOrNull(1)?.ifEmpty { null }, parts.getOrNull(2))
+        }
+        set(value) {
+            val text = value?.let { listOfNotNull(it.url, it.headBefore.orEmpty(), it.mark).joinToString("\n") }
+            val saved = prefs.edit().putString("restoreNote", text).commit()
+            if (value != null && !saved) throw java.io.IOException("The settings could not be saved. Nothing was replaced.")
+        }
 
     /** The pinned host key fingerprint for `host:port`, or null if that host was never trusted. */
     fun pinnedFingerprint(host: String, port: Int): String? = prefs.getString("pin:$host:$port", null)

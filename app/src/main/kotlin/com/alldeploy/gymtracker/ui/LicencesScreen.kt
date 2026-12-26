@@ -23,17 +23,21 @@ import kotlinx.coroutines.withContext
 
 /** The notices of the bundled libraries and font, then the licence of the app itself. */
 @Composable
-fun LicencesScreen(onBack: () -> Unit) {
+fun LicencesScreen(messages: Messages, onBack: () -> Unit) {
     val context = LocalContext.current
     val paragraphs by produceState(emptyList<String>()) {
         value = withContext(Dispatchers.IO) {
             listOf("THIRD-PARTY-NOTICES.txt", "LICENSE.txt").flatMap { readParagraphs(context, it) }
         }
     }
-    Scaffold(topBar = { GymTopBar(title = "Licences", onBack = onBack) }) { padding ->
+    Scaffold(
+        topBar = { GymTopBar(title = "Licences", onBack = onBack) },
+        snackbarHost = { MessageHost(messages) },
+        contentWindowInsets = pageInsets,
+    ) { padding ->
         SelectionContainer {
             LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding).testTag("licenceText"),
+                modifier = Modifier.fillMaxSize().padding(padding).pageWidth().testTag("licenceText"),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {

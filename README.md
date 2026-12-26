@@ -14,7 +14,7 @@ load next.
 (for Android 13 or later)
 
 <p align="center">
-  <img src="docs/screenshots/hero.png" alt="The exercise list, an exercise's page with its chart, and the stats page" width="820">
+  <img src="docs/screenshots/hero.png" alt="The exercise list, and an exercise's chart and history" width="820">
 </p>
 
 ## Install
@@ -44,7 +44,7 @@ cannot save your data properly.
 ## How to use it
 
 <p align="center">
-  <img src="docs/screenshots/log-weight.gif" alt="Tapping Leg press, typing 130 and saving it, then holding the row to open its chart and history" width="300">
+  <img src="docs/screenshots/log-weight.gif" alt="Tapping Leg press, typing 117.5 and saving it, then saving Deadlift's weight again" width="300">
 </p>
 
 | To do this | Do that |
@@ -56,8 +56,8 @@ cannot save your data properly.
 | Rename, sort or delete exercises | Tap **Edit** above the list |
 | See your visits and progress | Open **Stats** |
 
-In the list, the first number is your last weight and the second is your
-best. Gold numbers changed during this visit.
+In the list, **Last** is your last weight and **Best** is your best. Gold
+numbers changed during this visit.
 
 You never start or end a visit. Weights saved less than five hours apart
 count as one visit; you can change the five hours in Settings.
@@ -92,7 +92,8 @@ private one on GitHub.
 5. The app shows the server's fingerprint. Compare it with the one your git
    host publishes and confirm it.
 
-From then on the app backs up every change by itself.
+From then on the app backs up every change by itself. The backup is not
+encrypted, so keep the repository private.
 
 **New phone?** Do steps 2 to 5 there with the same repository. The app offers
 to restore your data.
@@ -115,7 +116,7 @@ Every release is signed with the same key. Check it with `apksigner` from the
 Android SDK build tools, using the name of the file you downloaded:
 
 ```sh
-apksigner verify --print-certs gym-tracker-1.3.3.apk
+apksigner verify --print-certs gym-tracker-1.4.1.apk
 ```
 
 The certificate's SHA-256 digest must be:

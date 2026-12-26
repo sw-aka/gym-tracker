@@ -1,12 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A weight plate seen face on: yellow disc, a groove, and the bar hole. -->
+<!-- One sleeve of a loaded bar seen from the side: the plates grow toward the middle, so the
+     load reads as a rising chart. Slate on the yellow background, the biggest plate in white. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#F4B942"
-        android:pathData="M54,54m-29,0a29,29 0,1 1,58 0a29,29 0,1 1,-58 0" />
-    <path android:strokeColor="#14181D" android:strokeWidth="2.5"
-        android:pathData="M54,54m-19,0a19,19 0,1 1,38 0a19,19 0,1 1,-38 0" />
+    <!-- The bar (thick sleeve, thinner shaft), the two smaller plates and the collar. -->
     <path android:fillColor="#14181D"
-        android:pathData="M54,54m-7,0a7,7 0,1 1,14 0a7,7 0,1 1,-14 0" />
+        android:pathData="M24,49.75h42a2,2 0,0 1,2,2v4.5a2,2 0,0 1,-2,2h-42a2,2 0,0 1,-2,-2v-4.5a2,2 0,0 1,2,-2z
+            M69.25,50.75h13.5a3.25,3.25 0,0 1,3.25,3.25a3.25,3.25 0,0 1,-3.25,3.25h-13.5a3.25,3.25 0,0 1,-3.25,-3.25a3.25,3.25 0,0 1,3.25,-3.25z
+            M31,42h4a3,3 0,0 1,3,3v18a3,3 0,0 1,-3,3h-4a3,3 0,0 1,-3,-3v-18a3,3 0,0 1,3,-3z
+            M43.5,35h4a3,3 0,0 1,3,3v32a3,3 0,0 1,-3,3h-4a3,3 0,0 1,-3,-3v-32a3,3 0,0 1,3,-3z
+            M67.5,47h2a1.5,1.5 0,0 1,1.5,1.5v11a1.5,1.5 0,0 1,-1.5,1.5h-2a1.5,1.5 0,0 1,-1.5,-1.5v-11a1.5,1.5 0,0 1,1.5,-1.5z" />
+    <!-- The biggest plate. -->
+    <path android:fillColor="#FFFDF6"
+        android:pathData="M56,27h5a3,3 0,0 1,3,3v48a3,3 0,0 1,-3,3h-5a3,3 0,0 1,-3,-3v-48a3,3 0,0 1,3,-3z" />
 </vector>

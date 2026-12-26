@@ -27,3 +27,4 @@ com.android.tools:desugar_jdk_libs | Core library desugaring (from OpenJDK) | Co
 com.android.tools:desugar_jdk_libs_configuration | Core library desugaring configuration | Copyright (c) 2016, the R8 project authors | BSD-3-Clause | jar:LICENSE | https://r8.googlesource.com/r8
 - | ThreeTen (part of Kotlin's time classes and OpenJDK's java.time) | Copyright (c) 2007-present, Stephen Colebourne & Michael Nascimento Santos | BSD-3-Clause | threeten.txt | https://github.com/ThreeTen/threetenbp
 - | Barlow typeface | Copyright 2017 The Barlow Project Authors | SIL Open Font License 1.1 | barlow-ofl.txt | https://github.com/jpt/barlow
+- | Material Icons (16 icons copied into AppIcons.kt, not the whole library) | Copyright The Android Open Source Project | Apache License 2.0 | apache-2.0.txt | https://github.com/androidx/androidx

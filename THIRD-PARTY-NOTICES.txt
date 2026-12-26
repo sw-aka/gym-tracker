@@ -229,8 +229,6 @@ Source: https://github.com/androidx/androidx
 - androidx.compose.foundation:foundation-android:1.10.6
 - androidx.compose.foundation:foundation-layout-android:1.10.6
 - androidx.compose.material3:material3-android:1.4.0
-- androidx.compose.material:material-icons-core-android:1.7.8
-- androidx.compose.material:material-icons-extended-android:1.7.8
 - androidx.compose.material:material-ripple-android:1.10.6
 - androidx.compose.runtime:runtime-android:1.10.6
 - androidx.compose.runtime:runtime-annotation-android:1.10.6
@@ -347,7 +345,13 @@ Licence: SIL Open Font License 1.1
 Source: https://github.com/jpt/barlow
 
 ======================================================================
-Licence text for: Apache MINA SSHD, JavaEWAH, Apache Commons Codec, JCL over SLF4J, Kotlin standard library, kotlinx.coroutines, kotlinx.serialization, JetBrains Java Annotations, JSpecify, Guava ListenableFuture, AndroidX and Jetpack Compose
+Material Icons (16 icons copied into AppIcons.kt, not the whole library)
+Copyright The Android Open Source Project
+Licence: Apache License 2.0
+Source: https://github.com/androidx/androidx
+
+======================================================================
+Licence text for: Apache MINA SSHD, JavaEWAH, Apache Commons Codec, JCL over SLF4J, Kotlin standard library, kotlinx.coroutines, kotlinx.serialization, JetBrains Java Annotations, JSpecify, Guava ListenableFuture, AndroidX and Jetpack Compose, Material Icons (16 icons copied into AppIcons.kt, not the whole library)
 
                                  Apache License
                            Version 2.0, January 2004

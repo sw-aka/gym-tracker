@@ -5,8 +5,11 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import com.alldeploy.gymtracker.git.SshKeys
 import java.io.File
+import java.io.FileOutputStream
+import java.security.GeneralSecurityException
 import java.security.KeyPair
 import java.security.KeyStore
+import java.security.ProviderException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -14,7 +17,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** The stored private key can no longer be decrypted (for example after a move to a new phone). */
 class KeyLostException(cause: Throwable? = null) :
-    Exception("This phone's key can no longer be read. Make a new key in Settings and add it to the remote.", cause)
+    Exception("This phone's key can no longer be read. Make a new key in Settings and add it to the repository.", cause)
 
 /**
  * Holds the app's SSH identity.
@@ -57,14 +60,33 @@ class KeyVault(context: Context) {
     @Synchronized
     fun regenerate() {
         // Also replace the wrapping key: a damaged one would make every new identity fail.
-        KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.deleteEntry(ALIAS)
+        try {
+            KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.deleteEntry(ALIAS)
+        } catch (_: Exception) {
+            // Then [encrypt] makes a new one under the same name.
+        }
         privateFile.delete()
         publicFile.delete()
         ensureExists()
     }
 
     private fun ensureExists() {
-        if (privateFile.exists() && publicFile.exists()) return
+        if (privateFile.exists()) {
+            if (publicFile.exists() && publicFile.length() > 0) return
+            // The remote knows this key, so a new one would stop the backup.
+            val kept = try {
+                decrypt(privateFile.readBytes())
+            } catch (_: Exception) {
+                null
+            }
+            if (kept != null) {
+                try {
+                    return writePublic(SshKeys.decodePrivate(kept))
+                } finally {
+                    kept.fill(0)
+                }
+            }
+        }
         dir.mkdirs()
         val pair = SshKeys.generate()
         val plain = SshKeys.encodePrivate(pair)
@@ -73,12 +95,18 @@ class KeyVault(context: Context) {
         } finally {
             plain.fill(0)
         }
-        writeAtomically(publicFile, (SshKeys.publicLine(pair, COMMENT) + "\n").toByteArray())
+        writePublic(pair)
     }
+
+    private fun writePublic(pair: KeyPair) =
+        writeAtomically(publicFile, (SshKeys.publicLine(pair, COMMENT) + "\n").toByteArray())
 
     private fun writeAtomically(target: File, bytes: ByteArray) {
         val tmp = File(target.parentFile, target.name + ".tmp")
-        tmp.writeBytes(bytes)
+        FileOutputStream(tmp).use {
+            it.write(bytes)
+            it.fd.sync()
+        }
         if (!tmp.renameTo(target)) error("could not store ${target.name}")
     }
 
@@ -90,6 +118,10 @@ class KeyVault(context: Context) {
     /** Only used when encrypting a new identity: decryption must never invent a key. */
     private fun wrappingKeyForNewIdentity(): SecretKey {
         existingWrappingKey()?.let { return it }
+        return newWrappingKey()
+    }
+
+    private fun newWrappingKey(): SecretKey {
         val spec = KeyGenParameterSpec.Builder(
             ALIAS,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
@@ -103,9 +135,22 @@ class KeyVault(context: Context) {
             .generateKey()
     }
 
+    /**
+     * Encrypts a new identity, which replaces the stored one, so the wrapping key protects nothing
+     * else. An entry in the Keystore that is broken fails here every time. It is then replaced,
+     * once: otherwise "Make new key" could never work again. [decrypt] never does this.
+     */
+    private fun encrypt(plain: ByteArray): ByteArray =
+        try {
+            encryptWith(wrappingKeyForNewIdentity(), plain)
+        } catch (e: Exception) {
+            if (e !is GeneralSecurityException && e !is ProviderException) throw e
+            encryptWith(newWrappingKey(), plain)
+        }
+
     /** Layout: 1 byte version, 12 byte nonce (chosen by the Keystore), ciphertext with tag. */
-    private fun encrypt(plain: ByteArray): ByteArray {
-        val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, wrappingKeyForNewIdentity()) }
+    private fun encryptWith(key: SecretKey, plain: ByteArray): ByteArray {
+        val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key) }
         val nonce = cipher.iv
         check(nonce.size == NONCE_BYTES)
         return byteArrayOf(VERSION) + nonce + cipher.doFinal(plain)

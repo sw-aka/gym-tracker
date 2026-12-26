@@ -2,6 +2,7 @@ package com.alldeploy.gymtracker.core
 
 import java.time.DayOfWeek
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.temporal.ChronoUnit
@@ -15,7 +16,8 @@ data class TimedEntry(val entry: EntryRec, val at: OffsetDateTime)
  * Nothing starts or ends a visit by hand; visits are worked out from the times of the logs.
  */
 data class Visit(val entries: List<TimedEntry>) {
-    val start: OffsetDateTime get() = entries.first().at
+    /** The earliest time. The first log can have a later one, made before a wrong clock was set back. */
+    val start: OffsetDateTime get() = entries.minBy { it.at.toInstant() }.at
     val end: OffsetDateTime get() = entries.last().at
 
     /** The day the visit counts on: the day it started, even when it ran past midnight. */
@@ -24,20 +26,37 @@ data class Visit(val entries: List<TimedEntry>) {
 
 /** Pure rules for visits. Nothing here reads the clock. */
 object Visits {
-    /** The logs that count (not deleted), oldest first. Logs at the same instant keep file order. */
-    fun timed(log: GymLog): List<TimedEntry> =
-        log.entries
+    /**
+     * The logs that count (not deleted), oldest first. Logs at the same instant keep file order. A
+     * log made after the clock was set back comes after every log before it in the file: their
+     * times are wrong, not its own.
+     */
+    fun timed(log: GymLog): List<TimedEntry> {
+        var highest: Instant? = null
+        return log.entries
             .filter { it.deletedAt == null }
             .mapNotNull { e -> time(e.loggedAt)?.let { TimedEntry(e, it) } }
-            .sortedBy { it.at.toInstant() }
+            .map { e ->
+                val own = e.at.toInstant()
+                val before = highest
+                val place = if (before != null && e.entry.afterClockSetBack) maxOf(own, before) else own
+                highest = if (before == null) place else maxOf(before, place)
+                e to place
+            }
+            .sortedBy { (_, place) -> place }
+            .map { (e, _) -> e }
+    }
 
-    /** All visits, oldest first. A log [gapHours] or more after the one before starts a new visit. */
+    /**
+     * All visits, oldest first. A log [gapHours] or more after the one before starts a new visit; so
+     * does one that much earlier, made after the clock was set back.
+     */
     fun of(log: GymLog, gapHours: Int): List<Visit> {
         val gap = Duration.ofHours(gapHours.toLong())
         val runs = mutableListOf<MutableList<TimedEntry>>()
         for (e in timed(log)) {
             val previous = runs.lastOrNull()?.last()
-            if (previous != null && Duration.between(previous.at, e.at) < gap) runs.last().add(e) else runs.add(mutableListOf(e))
+            if (previous != null && Duration.between(previous.at, e.at).abs() < gap) runs.last().add(e) else runs.add(mutableListOf(e))
         }
         return runs.map { Visit(it) }
     }
@@ -79,10 +98,11 @@ object ListRules {
     /**
      * The exercises on the list, in the order it shows them: those in [GymLog.order] first, in
      * that order, then any others in the order they were added. Deleted exercises are left out.
+     * An id that is in the file twice is listed once, by its first record.
      */
     fun listed(log: GymLog): List<ExerciseRec> {
         val deleted = log.deletions.map { it.exerciseId }.toSet()
-        val live = log.exercises.filter { it.id !in deleted }
+        val live = log.exercises.filter { it.id !in deleted }.distinctBy { it.id }
         val byId = live.associateBy { it.id }
         val ordered = log.order.distinct().mapNotNull { byId[it] }
         val placed = ordered.map { it.id }.toSet()
@@ -147,7 +167,7 @@ data class ExerciseHistory(
     val best: Double,
     /** When the best was set; null when there is no log above 0. */
     val bestAt: OffsetDateTime?,
-    /** One point per visit, oldest first. */
+    /** One point per visit, in the order of their times. */
     val points: List<ChartPoint>,
     /** Every log, newest first. */
     val lines: List<LogLine>,
@@ -173,7 +193,9 @@ object ExerciseRules {
             last = mine.lastOrNull()?.entry?.weight ?: 0.0,
             best = best,
             bestAt = bestEntry?.at,
-            points = finals.map { ChartPoint(it.at, it.entry.weight, it.entry.id == bestEntry?.entry?.id) },
+            // By time, also when the clock was set back: a line cannot run backwards.
+            points = finals.map { ChartPoint(it.at, it.entry.weight, it.entry.id == bestEntry?.entry?.id) }
+                .sortedBy { it.at.toInstant() },
             lines = lines.reversed(),
         )
     }

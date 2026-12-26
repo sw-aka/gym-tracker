@@ -3,18 +3,20 @@ package com.alldeploy.gymtracker.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
-import androidx.compose.material.icons.automirrored.outlined.ShowChart
-import androidx.compose.material.icons.outlined.CloudDone
-import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.CloudUpload
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -33,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -41,7 +44,10 @@ import androidx.compose.ui.unit.sp
 import com.alldeploy.gymtracker.SyncStatus
 import com.alldeploy.gymtracker.core.Period
 
-/** The colours of the list, the history and the stats. */
+/**
+ * The colours of the list, the history and the stats. [faint] and [line] are too weak to read, so
+ * they never colour text.
+ */
 internal class ListColors(
     val text: Color,
     val best: Color,
@@ -53,16 +59,32 @@ internal class ListColors(
 )
 
 private val DarkList = ListColors(
-    text = Color(0xFFEDEAE3), best = Color(0xFF6F7A86), muted = Color(0xFFA3ABB5),
+    text = Color(0xFFEDEAE3), best = Color(0xFF828D99), muted = Color(0xFFA3ABB5),
     faint = Color(0xFF55606B), line = Color(0xFF2A323B), gold = Color(0xFFF4B942), glowAlpha = 0.45f,
 )
 private val LightList = ListColors(
-    text = Color(0xFF171B20), best = Color(0xFF8A939C), muted = Color(0xFF55606B),
-    faint = Color(0xFFA7AFB7), line = Color(0xFFCBD2D9), gold = Color(0xFFB07A00), glowAlpha = 0.22f,
+    text = Color(0xFF171B20), best = Color(0xFF5E6974), muted = Color(0xFF55606B),
+    faint = Color(0xFFA7AFB7), line = Color(0xFFCBD2D9), gold = Color(0xFF8F6300), glowAlpha = 0.22f,
 )
 
 @Composable
 internal fun listColors(): ListColors = if (gymColors.isDark) DarkList else LightList
+
+/** How much larger than normal the phone's text is, never below 1. */
+@Composable
+internal fun textScale(): Float = LocalDensity.current.fontScale.coerceAtLeast(1f)
+
+/** What a page keeps clear of: the system bars and the camera cutout. The keyboard is handled apart. */
+internal val pageInsets: WindowInsets
+    @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+
+/** Keeps a page's header clear of the status bar, and of a cutout or bar at the side. */
+@Composable
+internal fun Modifier.headerInsets(): Modifier =
+    windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+
+/** The full width, but on a wide screen a column of at most 600dp in the middle. */
+internal fun Modifier.pageWidth(): Modifier = fillMaxWidth().wrapContentWidth().widthIn(max = 600.dp).fillMaxWidth()
 
 /** The two main pages. */
 enum class Tab { List, Stats }
@@ -81,11 +103,14 @@ fun GymNavBar(selected: Tab, onSelect: (Tab) -> Unit) {
         unselectedIconColor = colors.muted,
         unselectedTextColor = colors.muted,
     )
-    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+    NavigationBar(
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        windowInsets = pageInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+    ) {
         NavigationBarItem(
             selected = selected == Tab.List,
             onClick = { onSelect(Tab.List) },
-            icon = { Icon(Icons.AutoMirrored.Outlined.FormatListBulleted, contentDescription = null) },
+            icon = { Icon(AppIcons.AutoMirrored.Outlined.FormatListBulleted, contentDescription = null) },
             label = { Text("List") },
             colors = itemColors,
             modifier = Modifier.testTag("nav-list"),
@@ -93,7 +118,7 @@ fun GymNavBar(selected: Tab, onSelect: (Tab) -> Unit) {
         NavigationBarItem(
             selected = selected == Tab.Stats,
             onClick = { onSelect(Tab.Stats) },
-            icon = { Icon(Icons.AutoMirrored.Outlined.ShowChart, contentDescription = null) },
+            icon = { Icon(AppIcons.AutoMirrored.Outlined.ShowChart, contentDescription = null) },
             label = { Text("Stats") },
             colors = itemColors,
             modifier = Modifier.testTag("nav-stats"),
@@ -105,10 +130,11 @@ fun GymNavBar(selected: Tab, onSelect: (Tab) -> Unit) {
 @Composable
 internal fun SyncIcon(status: SyncStatus, colors: ListColors, onClick: () -> Unit) {
     val (icon, label, tint) = when (status) {
-        SyncStatus.NotSetUp -> Triple(Icons.Outlined.CloudOff, "Sync: not set up", colors.faint)
-        is SyncStatus.Synced -> Triple(Icons.Outlined.CloudDone, "Sync: synced", colors.muted)
-        SyncStatus.Pending -> Triple(Icons.Outlined.CloudUpload, "Sync: changes waiting", gymColors.accent)
-        is SyncStatus.Failed -> Triple(Icons.Outlined.ErrorOutline, "Sync: error", MaterialTheme.colorScheme.error)
+        SyncStatus.NotSetUp -> Triple(AppIcons.Outlined.CloudOff, "Sync: not set up", colors.best)
+        is SyncStatus.Synced -> Triple(AppIcons.Outlined.CloudDone, "Sync: synced", colors.muted)
+        SyncStatus.NothingYet -> Triple(AppIcons.Outlined.CloudQueue, "Sync: nothing to back up yet", colors.best)
+        SyncStatus.Pending -> Triple(AppIcons.Outlined.CloudUpload, "Sync: changes waiting", colors.gold)
+        is SyncStatus.Failed -> Triple(AppIcons.Outlined.ErrorOutline, "Sync: error", MaterialTheme.colorScheme.error)
     }
     IconButton(onClick = onClick) { Icon(icon, contentDescription = label, tint = tint) }
 }
@@ -145,7 +171,7 @@ internal fun PeriodMenu(
                 color = colors.muted,
             )
             Icon(
-                Icons.Rounded.KeyboardArrowDown,
+                AppIcons.Rounded.KeyboardArrowDown,
                 contentDescription = null,
                 tint = colors.muted,
                 modifier = Modifier.padding(start = 2.dp).size(16.dp),
@@ -163,7 +189,7 @@ internal fun PeriodMenu(
                         )
                     },
                     trailingIcon = if (on) {
-                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.gold) }
+                        { Icon(AppIcons.Rounded.Check, contentDescription = null, tint = colors.gold) }
                     } else {
                         null
                     },

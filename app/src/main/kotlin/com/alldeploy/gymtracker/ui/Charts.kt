@@ -12,6 +12,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -69,23 +71,26 @@ internal fun LineChart(
 ) {
     if (points.isEmpty()) {
         Box(modifier, contentAlignment = Alignment.Center) {
-            Text("No logs in this period", style = TextStyle(fontFamily = Barlow, fontSize = 14.sp), color = colors.faint)
+            Text("No logs in this period", style = TextStyle(fontFamily = Barlow, fontSize = 14.sp), color = colors.muted)
         }
         return
     }
     val measurer = rememberTextMeasurer()
-    val labelStyle = TextStyle(fontFamily = Barlow, fontSize = 11.sp, color = colors.faint)
-    Canvas(modifier) {
+    val scale = textScale()
+    val labelStyle = TextStyle(fontFamily = Barlow, fontSize = 11.sp, color = colors.muted)
+    Canvas(modifier.semantics { contentDescription = chartWords(points, start, now) }) {
         val from = start ?: points.first().at
         val to = if (now.isAfter(points.last().at)) now else points.last().at
         val span = Duration.between(from, to).seconds.toFloat()
-        val labelsHeight = 18.dp.toPx()
-        val gutter = if (showAxis) 42.dp.toPx() else 0f
+        val labelsHeight = 18.dp.toPx() * scale
+        val lowest = points.minOf { it.weight }
+        val highest = points.maxOf { it.weight }
+        val axis = if (showAxis) listOf(highest, lowest).distinct().map { it to measurer.measure(Weights.format(it), labelStyle) } else emptyList()
+        // Wide enough for the longest value, which would otherwise run off the edge.
+        val gutter = axis.maxOfOrNull { it.second.size.width + 10.dp.toPx() }?.coerceAtLeast(42.dp.toPx()) ?: 0f
         val pad = 6.dp.toPx()
         val w = size.width - gutter - pad * 2
         val h = size.height - labelsHeight - pad * 2
-        val lowest = points.minOf { it.weight }
-        val highest = points.maxOf { it.weight }
         val margin = ((highest - lowest) * 0.15).takeIf { it > 0.0 } ?: 1.0
         val lo = lowest - margin
         val hi = highest + margin
@@ -97,8 +102,7 @@ internal fun LineChart(
                 val gy = pad + h / 2 * k
                 drawLine(colors.line, Offset(pad, gy), Offset(pad + w, gy), strokeWidth = 1.dp.toPx())
             }
-            listOf(highest, lowest).distinct().forEach { v ->
-                val text = measurer.measure(Weights.format(v), labelStyle)
+            axis.forEach { (v, text) ->
                 drawText(text, topLeft = Offset(pad + w + 8.dp.toPx(), y(v) - text.size.height / 2))
             }
         }
@@ -121,9 +125,13 @@ internal fun LineChart(
             if (!carried) drawCircle(colors.gold, radius = (if (p.isBest) 4.5.dp else 2.6.dp).toPx(), center = Offset(x(p.at), y(p.weight)))
         }
 
+        var free = 0f
         ticks(from, to).forEach { tick ->
             val text = measurer.measure(tick.label, labelStyle)
             val tx = (pad + tick.at * w - text.size.width / 2).coerceIn(0f, (size.width - gutter - text.size.width).coerceAtLeast(0f))
+            // With large text there may not be room for every date.
+            if (tx < free) return@forEach
+            free = tx + text.size.width + 4.dp.toPx()
             drawText(text, topLeft = Offset(tx, size.height - labelsHeight + 4.dp.toPx()))
         }
     }

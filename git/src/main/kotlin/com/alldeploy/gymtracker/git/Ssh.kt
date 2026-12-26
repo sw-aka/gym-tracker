@@ -62,7 +62,7 @@ data class ParsedRemote(val url: String, val host: String, val port: Int)
 object RemoteUrls {
     /**
      * Accepts `user@host:path` and `ssh://user@host[:port]/path`. Anything
-     * else (https, local paths, text with spaces) gives null.
+     * else (https, local paths, text with spaces, an address with a password in it) gives null.
      */
     fun parse(input: String): ParsedRemote? {
         val s = input.trim()
@@ -75,6 +75,8 @@ object RemoteUrls {
         if (uri.scheme != null && uri.scheme != "ssh") return null
         val host = uri.host
         if (host.isNullOrBlank() || uri.user.isNullOrBlank() || uri.path.isNullOrBlank()) return null
+        // It would be stored and shown, and is never used: the app logs in with its key.
+        if (uri.pass != null) return null
         return ParsedRemote(s, host, if (uri.port > 0) uri.port else 22)
     }
 }

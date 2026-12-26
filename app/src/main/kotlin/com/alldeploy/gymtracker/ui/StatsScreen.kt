@@ -9,20 +9,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,7 +34,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -52,6 +54,7 @@ import com.alldeploy.gymtracker.Settings
 import com.alldeploy.gymtracker.SyncManager
 import com.alldeploy.gymtracker.core.Day
 import com.alldeploy.gymtracker.core.ExerciseChange
+import com.alldeploy.gymtracker.core.Period
 import com.alldeploy.gymtracker.core.StatsRules
 import com.alldeploy.gymtracker.core.VisitStats
 import com.alldeploy.gymtracker.core.Visits
@@ -69,6 +72,7 @@ fun StatsScreen(
     gym: GymRepository,
     settings: Settings,
     sync: SyncManager,
+    messages: Messages,
     onSelectTab: (Tab) -> Unit,
     onOpenExercise: (String) -> Unit,
     onOpenSettings: () -> Unit,
@@ -100,8 +104,8 @@ fun StatsScreen(
         topBar = {
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .headerInsets()
+                    .pageWidth()
                     .padding(start = 18.dp, end = 6.dp, top = 8.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -112,14 +116,16 @@ fun StatsScreen(
                     modifier = Modifier.weight(1f).testTag("title"),
                 )
                 SyncIcon(syncStatus, colors, onOpenSettings)
-                IconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Settings, contentDescription = "Settings", tint = colors.muted) }
+                IconButton(onClick = onOpenSettings) { Icon(AppIcons.Outlined.Settings, contentDescription = "Settings", tint = colors.muted) }
             }
         },
         bottomBar = { GymNavBar(Tab.Stats, onSelectTab) },
+        snackbarHost = { MessageHost(messages) },
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = pageInsets,
     ) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).pageWidth(),
             contentPadding = PaddingValues(bottom = 16.dp),
         ) {
             if (visits != null) {
@@ -130,8 +136,10 @@ fun StatsScreen(
                     modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 22.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("EXERCISES", style = sectionStyle, color = colors.muted, modifier = Modifier.weight(1f))
-                    PeriodMenu(period, settings::setChangePeriod, tag = "change-period") { "Change in " + it.label.lowercase() }
+                    Text("EXERCISES", style = sectionStyle, color = colors.muted, modifier = Modifier.weight(1f).semantics { heading() })
+                    PeriodMenu(period, settings::setChangePeriod, tag = "change-period") {
+                        if (it == Period.ALL) "Change since the start" else "Change in " + it.label
+                    }
                 }
             }
             if (current != null && changes.isEmpty()) {
@@ -139,7 +147,7 @@ fun StatsScreen(
                     Text(
                         "Exercises you add to the list show here.",
                         style = TextStyle(fontFamily = Barlow, fontSize = 14.sp),
-                        color = colors.faint,
+                        color = colors.muted,
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
                     )
                 }
@@ -155,7 +163,10 @@ fun StatsScreen(
 @Composable
 private fun VisitsBlock(stats: VisitStats, colors: ListColors) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.Bottom) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp).semantics(mergeDescendants = true) {},
+            verticalAlignment = Alignment.Bottom,
+        ) {
             Text(
                 stats.thisWeek.toString(),
                 style = TextStyle(fontFamily = Barlow, fontWeight = FontWeight.Medium, fontSize = 40.sp, fontFeatureSettings = "tnum"),
@@ -171,16 +182,33 @@ private fun VisitsBlock(stats: VisitStats, colors: ListColors) {
             Text(
                 "${stats.lastWeek} last week",
                 style = TextStyle(fontFamily = Barlow, fontSize = 13.sp),
-                color = colors.faint,
+                color = colors.muted,
                 modifier = Modifier.padding(bottom = 9.dp).testTag("visits-last-week"),
             )
         }
-        Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        CalendarGrid(stats, colors)
+        Text(
+            "${stats.weeks.size} weeks to today. A visit counts on the day it started, and a day counts once.",
+            style = TextStyle(fontFamily = Barlow, fontSize = 12.sp),
+            color = colors.muted,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+    }
+}
+
+/** A row of small squares per week, under the first letters of the days. */
+@Composable
+private fun CalendarGrid(stats: VisitStats, colors: ListColors) {
+    Column(Modifier.semantics(mergeDescendants = true) { contentDescription = calendarWords(stats.weeks) }) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 14.dp).clearAndSetSemantics {},
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             listOf("M", "T", "W", "T", "F", "S", "S").forEach { letter ->
                 Text(
                     letter,
                     style = TextStyle(fontFamily = Barlow, fontSize = 12.sp),
-                    color = colors.faint,
+                    color = colors.muted,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f),
                 )
@@ -191,12 +219,6 @@ private fun VisitsBlock(stats: VisitStats, colors: ListColors) {
                 week.forEach { day -> DayCell(day, colors, Modifier.weight(1f)) }
             }
         }
-        Text(
-            "${stats.weeks.size} weeks to today. A visit counts on the day it started.",
-            style = TextStyle(fontFamily = Barlow, fontSize = 12.sp),
-            color = colors.faint,
-            modifier = Modifier.padding(top = 10.dp),
-        )
     }
 }
 
@@ -217,14 +239,18 @@ private fun DayCell(day: Day, colors: ListColors, modifier: Modifier) {
 private fun ChangeRow(index: Int, change: ExerciseChange, colors: ListColors, onClick: () -> Unit) {
     val amount = change.change?.let { Weights.format(it) }
     val (words, tint) = when {
-        amount == null -> "-" to colors.faint
+        amount == null -> "-" to colors.muted
         amount == "0" -> "0" to colors.muted
         amount.startsWith("-") -> amount to gymColors.down
         else -> "+$amount" to gymColors.up
     }
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("stat-$index")) {
+    val spoken = changeWords(change.change)
+    // With large text the numbers need the room of the trend line.
+    val scale = textScale()
+    val roomForTrend = LocalConfiguration.current.screenWidthDp - 124 - 58 * scale >= 100 * scale
+    Column(Modifier.fillMaxWidth().clickable(onClickLabel = "open history", onClick = onClick).testTag("stat-$index")) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 18.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 18.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f).padding(end = 10.dp)) {
@@ -240,10 +266,9 @@ private fun ChangeRow(index: Int, change: ExerciseChange, colors: ListColors, on
                     if (change.change == null) "No logs yet" else "Last ${Weights.format(change.last)}   Best ${Weights.format(change.best)}",
                     style = TextStyle(fontFamily = Barlow, fontSize = 12.5.sp, fontFeatureSettings = "tnum"),
                     color = colors.muted,
-                    maxLines = 1,
                 )
             }
-            Sparkline(change.trend, tint, Modifier.width(70.dp).height(24.dp))
+            if (roomForTrend) Sparkline(change.trend, tint, Modifier.width(70.dp).height(24.dp))
             Spacer(Modifier.width(8.dp))
             Text(
                 words,
@@ -252,7 +277,8 @@ private fun ChangeRow(index: Int, change: ExerciseChange, colors: ListColors, on
                 textAlign = TextAlign.End,
                 maxLines = 1,
                 softWrap = false,
-                modifier = Modifier.width(58.dp).testTag("change-$index"),
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(min = 58.dp * scale).testTag("change-$index").semantics { contentDescription = spoken },
             )
         }
         HorizontalDivider(color = colors.line, modifier = Modifier.padding(horizontal = 18.dp))
